@@ -14,8 +14,6 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - name: Three.js
-        run: curl -fL https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js -o app/src/main/assets/three.min.js
       - name: Compiler
         run: gradle assembleDebug --no-daemon
       - name: Publier
@@ -23,4 +21,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk jeu-de-combat.apk
-          gh release create "v0.1.${{ github.run_number }}" jeu-de-combat.apk --latest --title "Jeu de combat v0.1.${{ github.run_number }}" --notes "Version de test" --target "$GITHUB_SHA"
+          gh release create "v0.2.${{ github.run_number }}" jeu-de-combat.apk --latest --title "Jeu de combat v0.2.${{ github.run_number }}" --notes "Boxeurs réalistes, ring et mode carrière" --target "$GITHUB_SHA"
