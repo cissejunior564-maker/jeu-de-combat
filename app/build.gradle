@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'com.jeudecombat'
+  compileSdk 34
+  defaultConfig {
+    applicationId 'com.jeudecombat'
+    minSdk 24
+    targetSdk 34
+    versionCode 1
+    versionName '0.1'
+  }
+}

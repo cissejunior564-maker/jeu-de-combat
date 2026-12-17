@@ -1,0 +1,4 @@
+build/
+.gradle/
+*.apk
+app/src/main/assets/three.min.js

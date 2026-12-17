@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{margin:0;user-select:none;-webkit-user-select:none;touch-action:none}
+body{overflow:hidden;background:#000;font-family:sans-serif;color:#fff}
+.bar{position:fixed;top:12px;width:38%;height:16px;background:#400;border:2px solid #fff8;border-radius:4px}
+.bar i{display:block;height:100%;background:linear-gradient(#ffe066,#f08c00)}
+#b0{left:3%}#b1{right:3%}#b1 i{margin-left:auto}
+#time{position:fixed;top:6px;width:100%;text-align:center;font-size:26px;font-weight:bold}
+#score{position:fixed;top:38px;width:100%;text-align:center;font-size:13px}
+#msg{position:fixed;top:28%;width:100%;text-align:center;font-size:64px;font-weight:900;text-shadow:0 0 20px #f30;pointer-events:none}
+button{position:fixed;width:64px;height:64px;border-radius:50%;border:2px solid #fff9;background:#0007;color:#fff;font-weight:bold;font-size:13px}
+button.on{background:#f30a}
+#q{right:8px;top:54px;width:auto;height:28px;border-radius:14px;padding:0 10px;font-size:11px}
+</style></head><body>
+<div class="bar" id="b0"><i></i></div><div class="bar" id="b1"><i></i></div>
+<div id="time"></div><div id="score"></div><div id="msg"></div>
+<button data-k="left" style="left:20px;bottom:70px">◀</button>
+<button data-k="right" style="left:164px;bottom:70px">▶</button>
+<button data-k="up" style="left:92px;bottom:130px">▲</button>
+<button data-k="down" style="left:92px;bottom:10px">▼</button>
+<button data-k="guard" style="left:250px;bottom:14px">GARDE</button>
+<button data-k="lp" style="right:92px;bottom:130px">PG</button>
+<button data-k="rp" style="right:20px;bottom:100px">PD</button>
+<button data-k="lk" style="right:152px;bottom:52px">JG</button>
+<button data-k="rk" style="right:80px;bottom:16px">JD</button>
+<button id="q">HD</button>
+<script src="three.min.js"></script><script src="game.js"></script>
+</body></html>
