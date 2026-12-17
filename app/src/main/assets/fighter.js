@@ -141,51 +141,90 @@ export class Fighter {
   }
   // ---- pose ----
   W(x, y, z) { return this.root.localToWorld(V(x, y, z)); }
-  guardPos(s) { return s === 'L' ? V(.16, 1.50, .40) : V(-.14, 1.46, .30); }
+  guardPos(s) { return s === 'L' ? V(.17, 1.47, .38) : V(-.13, 1.44, .28); }
   pose(dt, foe) {
-    const B = this.B, root = this.root;
+    const B = this.B, root = this.root, side = this.sL;
     for (const [b, q] of this.rest) b.quaternion.copy(q);
-    this.phase += dt * (this.move ? 9 : 3);
-    const bob = Math.sin(this.phase) * (this.move ? .018 : .01);
-    const crouch = .07 + bob + (this.guard ? .03 : 0);
+    this.clock = (this.clock || 0) + dt;
+    const spdN = Math.min(1, (this.move || 0) / 1.6);
+    this.gait = (this.gait || 0) + dt * (2 + spdN * 9);
+    const T = this.clock, m = this.a ? MOVES[this.a] : null;
+    const amt = p => p < m.peak ? ease(Math.max(0, p) / m.peak) : 1 - ease(Math.min(1, (p - m.peak) / (1 - m.peak)));
+    let aAmt = 0, hipAmt = 0;
+    if (m) { const p = this.t / m.dur; aAmt = amt(Math.min(1, p)); hipAmt = amt(Math.min(1, p + .14)); }
+    // --- état lissé (inertie) ---
+    const k = 1 - Math.exp(-dt * 10);
+    this.sGuard = (this.sGuard || 0) + ((this.guard ? 1 : 0) - (this.sGuard || 0)) * k;
+    const bounce = Math.sin(T * 7.5), sway = Math.sin(T * 2.6);
+    let crouch = .075 + this.sGuard * .035 + bounce * (.010 + .008 * spdN) * (1 - this.sGuard * .5) + this.lean * .05;
+    // esquive : on plonge et on penche sur le côté
+    let weave = 0;
+    if (this.dodge > 0) { const ph = 1 - this.dodge / .38; weave = Math.sin(ph * Math.PI); crouch += .2 * weave; }
     this.model.position.y = -crouch;
     root.updateMatrixWorld(true);
-    const up = root.localToWorld(V(0, 1, 0)).sub(root.position).normalize();
-    const right = root.localToWorld(V(1, 0, 0)).sub(root.position).normalize();
-    let yaw = -.5, lean = 0; const m = this.a ? MOVES[this.a] : null;
-    let aAmt = 0;
-    if (m) {
-      const p = this.t / m.dur; aAmt = p < m.peak ? ease(p / m.peak) : 1 - ease((p - m.peak) / (1 - m.peak));
-      yaw += m.twist * aAmt; lean += .05 * aAmt;
+    const rp = root.position, up = V(0, 1, 0).applyQuaternion(root.quaternion), right = V(1, 0, 0).applyQuaternion(root.quaternion), fwd = V(0, 0, 1).applyQuaternion(root.quaternion);
+    // --- torse : la chaîne cinétique (hanche d'abord, épaules ensuite) ---
+    let yawHip = -.5, yawSh = 0, lean = 0, roll = sway * .035;
+    if (m) { yawHip += m.twist * hipAmt * .75; yawSh += m.twist * aAmt * .55; lean += .09 * aAmt; }
+    lean += this.sGuard * .12 + Math.sin(T * 2.2) * .012;           // dos arrondi en garde + respiration
+    const lv = this.lean, rm = this.reactMv;
+    lean -= lv * (rm === 'upper' ? .75 : .5);                       // le buste part en arrière sous le coup
+    if (rm === 'hook' || rm === 'jab' || rm === 'cross') yawSh += lv * (rm === 'hook' ? .55 : .3);
+    if (this.blocked > 0) lean += .05;
+    const sg = side;
+    const Y = a => a * sg;
+    rotWorld(B.Pelvis, up, Y(yawHip * .6 + yawSh * .1));
+    rotWorld(B.Spine, up, Y(yawHip * .15 + yawSh * .3));
+    rotWorld(B.Spine1, up, Y(yawSh * .3)); rotWorld(B.Spine2, up, Y(yawSh * .35));
+    rotWorld(B.Spine, right, lean * .3); rotWorld(B.Spine1, right, lean * .35); rotWorld(B.Spine2, right, lean * .35);
+    rotWorld(B.Pelvis, fwd, roll + (this.dodgeDir || 1) * weave * .12);
+    rotWorld(B.Spine1, fwd, (this.dodgeDir || 1) * weave * .5);
+    // tête : garde le regard sur l'adversaire, menton rentré ; claque sous les coups
+    rotWorld(B.Neck, up, -Y(yawHip * .45 + yawSh * .3));
+    rotWorld(B.Head, up, -Y(yawHip * .25 + yawSh * .2) + (rm === 'hook' ? Y(lv * .45) : 0));
+    rotWorld(B.Head, right, .10 - lv * (rm === 'upper' ? .8 : .45));
+    // --- jambes : pas glissés, appui sur l'avant du pied ---
+    const ah = this.ankleH, g = this.gait, moving = this.move > .05;
+    const stepL = moving ? Math.sin(g) : 0, stepR = moving ? -Math.sin(g) : 0;
+    const liftL = Math.max(0, stepL) * .07 * spdN, liftR = Math.max(0, stepR) * .07 * spdN;
+    const heel = (.5 + .5 * bounce) * (.025 + .015 * spdN);
+    const lunge = m ? .13 * hipAmt : 0;
+    const lfLocal = V(.15 * sg, ah + liftL + heel * .6, .24 + stepL * .13 * spdN + lunge);
+    const rfLocal = V(-.17 * sg, ah + liftR + heel * 1.4 + (m ? .03 * hipAmt : 0), -.19 + stepR * .13 * spdN - (m ? .03 * hipAmt : 0));
+    const lf = root.localToWorld(lfLocal.clone()), rf = root.localToWorld(rfLocal.clone());
+    const polePt = V(0, .1, 1).applyQuaternion(root.quaternion);
+    const leadL = sg > 0;
+    ik2(B.L_Thigh, B.L_Calf, B.L_Foot, ...this.len.LL, leadL ? lf : rf, polePt);
+    ik2(B.R_Thigh, B.R_Calf, B.R_Foot, ...this.len.RL, leadL ? rf : lf, polePt);
+    // pieds à plat dans la direction de la garde
+    const toeOf = (foot, toe, ankleW, dirLocal) => {
+      const t = ankleW.clone().add(dirLocal.applyQuaternion(root.quaternion).multiplyScalar(.2)); t.y = rp.y + .025; aim(foot, toe, t);
+    };
+    if (B.L_Toe0 && B.R_Toe0) {
+      toeOf(B.L_Foot, B.L_Toe0, leadL ? lf : rf, leadL ? V(-.35 * sg, 0, 1).normalize() : V(.85 * sg, 0, .5).normalize());
+      toeOf(B.R_Foot, B.R_Toe0, leadL ? rf : lf, leadL ? V(.85 * sg, 0, .5).normalize() : V(-.35 * sg, 0, 1).normalize());
     }
-    if (this.guard) yaw -= .1;
-    lean += -this.lean; // en arrière = négatif sur l'axe X
-    const side = this.sL;
-    const yawW = side > 0 ? yaw : -yaw;
-    rotWorld(B.Pelvis, up, yawW * .3);
-    rotWorld(B.Spine, up, yawW * .25); rotWorld(B.Spine1, up, yawW * .25); rotWorld(B.Spine2, up, yawW * .2);
-    rotWorld(B.Spine, right, lean * .35); rotWorld(B.Spine1, right, lean * .35); rotWorld(B.Spine2, right, lean * .3);
-    rotWorld(B.Head, up, -yawW * .55);
-    // jambes
-    const sw = this.move ? Math.sin(this.phase) * .13 : 0, ah = this.ankleH;
-    const lf = this.W(.16 * side, ah, .24 + sw + (m && m.hand === 'L' ? .1 * aAmt : 0));
-    const rf = this.W(-.17 * side, ah, -.20 - sw);
-    const pole = this.W(0, .15, 1).sub(root.position);
-    ik2(B.L_Thigh, B.L_Calf, B.L_Foot, ...this.len.LL, side > 0 ? lf : rf, pole);
-    ik2(B.R_Thigh, B.R_Calf, B.R_Foot, ...this.len.RL, side > 0 ? rf : lf, pole);
-    // bras
+    // --- bras : cibles lissées => trajectoires fluides, jamais de téléportation ---
     const tgt = {L: this.guardPos('L'), R: this.guardPos('R')};
-    if (this.guard) { tgt.L.set(.10, 1.56, .36); tgt.R.set(-.10, 1.54, .34); }
+    const gs = this.sGuard;
+    tgt.L.lerp(V(.09, 1.55, .34), gs); tgt.R.lerp(V(-.09, 1.53, .32), gs);
+    tgt.L.y += bounce * .012; tgt.R.y += bounce * .012 + .008; tgt.L.x += Math.sin(T * 2.6) * .01;
+    if (this.stun > 0 || lv > .3) { tgt.L.y -= .12 * lv; tgt.R.y -= .15 * lv; tgt.L.z -= .08 * lv; tgt.R.z -= .08 * lv; } // les mains tombent quand on est touché
     if (m) {
-      const a = aAmt, z = Math.min(this.reachZ || .9, 1.0), s = m.hand;
-      const g = tgt[s];
-      if (this.a === 'jab') g.lerp(V(.06, 1.53, z), a);
-      else if (this.a === 'cross') g.lerp(V(-.02, 1.50, z), a);
-      else if (this.a === 'hook') { g.lerp(V(-.05, 1.52, z * .8), a); g.x += .5 * Math.sin(a * Math.PI); }
-      else if (this.a === 'upper') { g.lerp(V(-.02, 1.62, z * .85), a); g.y -= .5 * Math.sin(a * Math.PI) * (1 - a * .4); }
+      const a = aAmt, z = Math.min(this.reachZ || .9, 1.0), s = m.hand, gp = tgt[s];
+      if (this.a === 'jab') gp.lerp(V(.07, 1.54, z), a);
+      else if (this.a === 'cross') gp.lerp(V(-.01, 1.51, z), a);
+      else if (this.a === 'hook') { gp.lerp(V(-.07, 1.53, z * .78), a); gp.x += .52 * Math.sin(a * Math.PI) * (1 - a * .25); }
+      else if (this.a === 'upper') { gp.lerp(V(-.02, 1.64, z * .84), a); gp.y -= .5 * Math.sin(a * Math.PI) * (1 - a * .4); }
+      // la main arrière se recolle au menton pendant que l'autre frappe
+      const other = tgt[s === 'L' ? 'R' : 'L']; other.lerp(V(s === 'L' ? -.1 : .1, 1.55, .3), .5 * a);
     }
-    const pL = this.W(.5 * side, -1, -.1).sub(root.position), pR = this.W(-.5 * side, -1, -.1).sub(root.position);
-    const hL = this.W(tgt.L.x * side, tgt.L.y, tgt.L.z), hR = this.W(tgt.R.x * side, tgt.R.y, tgt.R.z);
+    this.hs = this.hs || {L: tgt.L.clone(), R: tgt.R.clone()};
+    const ks = 1 - Math.exp(-dt * (m ? 38 : 16));
+    this.hs.L.lerp(tgt.L, ks); this.hs.R.lerp(tgt.R, ks);
+    const pL = V(.55 * sg, -1, -.15).applyQuaternion(root.quaternion), pR = V(-.55 * sg, -1, -.15).applyQuaternion(root.quaternion);
+    const hL = root.localToWorld(V(this.hs.L.x * sg, this.hs.L.y - crouch * .0, this.hs.L.z));
+    const hR = root.localToWorld(V(this.hs.R.x * sg, this.hs.R.y, this.hs.R.z));
     ik2(B.L_UpperArm, B.L_Forearm, B.L_Hand, ...this.len.L, hL, pL);
     ik2(B.R_UpperArm, B.R_Forearm, B.R_Hand, ...this.len.R, hR, pR);
   }

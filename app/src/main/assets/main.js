@@ -89,7 +89,7 @@ function attack(f, k) {
 }
 function dodge(f) {
   if (!G || G.over || f.dodgeCd > 0 || f.stun > 0 || f.down > 0 || f.a || f.st < 8) return;
-  f.dodge = .38; f.dodgeCd = .9; f.st -= 8; f.dodgeDir = Math.random() < .5 ? -1 : 1; Snd.whoosh();
+  f.dodge = .38; f.dodgeCd = .9; f.st -= 8; f.dodgeDir = f.ai ? (Math.random() < .5 ? -1 : 1) : (K.up ? -1 : 1); Snd.whoosh();
 }
 function vec(f, o) { return {dx: o.x - f.x, dz: o.z - f.z, d: Math.hypot(o.x - f.x, o.z - f.z)}; }
 
@@ -106,7 +106,7 @@ function resolveHit(f, o) {
     o.knock = {x: .1, z: .1};
   } else {
     if (o.a) dmg *= 1.25; // contre
-    o.stun = .26 + m.dmg * .012; o.a = null; o.lean = 1; f.pts += dmg; f.combo = (f.combo || 0) + 1;
+    o.stun = .26 + m.dmg * .012; o.reactMv = f.a; o.a = null; o.lean = 1; f.pts += dmg; f.combo = (f.combo || 0) + 1;
     Snd.thud(Math.min(1, dmg / 10)); G.shake = Math.min(.12, dmg * .012); if (navigator.vibrate) navigator.vibrate(f === G.F[0] ? 25 : 45);
     if (f.combo >= 3) say(f === G.F[0] ? `COMBO x${f.combo}` : '', '', 500);
     G.flash(o, f.a);
