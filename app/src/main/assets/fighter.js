@@ -18,6 +18,22 @@ function tex(url, srgb, aniso) {
 export function freeTextures(keep) {
   for (const u in texCache) if (!keep.some(id => u.includes('av/' + id + '_'))) { texCache[u].dispose(); delete texCache[u]; }
 }
+const imgCache = {};
+const img = url => imgCache[url] || (imgCache[url] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = url; }));
+export function bodyTex(id, color, aniso) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 2048;
+  const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; t.anisotropy = aniso || 8;
+  Promise.all([img(`av/${id}_body.jpg`), img(`av/${id}_trunk.png`)]).then(([b, m]) => {
+    const g = cv.getContext('2d'); g.drawImage(b, 0, 0, 2048, 2048);
+    if (m) {
+      const c2 = document.createElement('canvas'); c2.width = c2.height = 2048; const g2 = c2.getContext('2d');
+      g2.fillStyle = color; g2.fillRect(0, 0, 2048, 2048); g2.globalCompositeOperation = 'destination-in'; g2.drawImage(m, 0, 0, 2048, 2048);
+      g.globalCompositeOperation = 'multiply'; g.drawImage(c2, 0, 0);
+    }
+    t.needsUpdate = true;
+  });
+  return t;
+}
 export function loadSource(id) {
   if (!srcCache[id]) srcCache[id] = new Promise((res, rej) => fbx.load('av/' + id + '.fbx', res, undefined, rej));
   return srcCache[id];
@@ -81,7 +97,7 @@ export class Fighter {
       c.castShadow = true; c.frustumCulled = false;
       const mats = Array.isArray(c.material) ? c.material : [c.material];
       const out = mats.map(m => {
-        if (m.name.endsWith('body')) return new THREE.MeshStandardMaterial({map: tex(`av/${id}_body.jpg`, true, 8), normalMap: tex(`av/${id}_bodyn.jpg`), roughness: .7});
+        if (m.name.endsWith('body')) return (this.bodyMat = new THREE.MeshStandardMaterial({map: bodyTex(id, '#' + (o.trunks === undefined ? 0xc01818 : o.trunks).toString(16).padStart(6, '0'), 8), normalMap: tex(`av/${id}_bodyn.jpg`), roughness: .62}));
         if (m.name.endsWith('head')) return new THREE.MeshStandardMaterial({map: tex(`av/${id}_head.jpg`, true, 8), normalMap: tex(`av/${id}_headn.jpg`), roughness: .5});
         const hasOp = AVATARS.find(a => a.id === id).op;
         return new THREE.MeshStandardMaterial(hasOp ? {map: tex(`av/${id}_op.png`, true, 4), transparent: true, alphaTest: .45, side: THREE.DoubleSide, roughness: .8} : {color: 0x1a1410, roughness: .9});
@@ -110,6 +126,15 @@ export class Fighter {
     Object.assign(this, {x: 0, z: 0, hp: 100, maxHp: 100, st: 100, maxSt: 100, a: null, t: 0, hit: false, next: null, stun: 0, guard: false, dodge: 0, dodgeCd: 0,
       down: 0, fall: 0, kd: 0, pts: 0, move: 0, phase: Math.random() * 6, lean: 0, shake: 0, face: 0, blocked: 0});
   }
+  setLook(o) {
+    if (o.glove !== undefined && o.glove !== this.o.glove) for (const s of ['L', 'R']) this['glove' + s].material.color.set(o.glove);
+    if (o.trunks !== undefined && o.trunks !== this.o.trunks && this.bodyMat) {
+      const old = this.bodyMat.map; this.bodyMat.map = bodyTex(this.o.avatar, '#' + o.trunks.toString(16).padStart(6, '0'), 8); this.bodyMat.needsUpdate = true; if (old) old.dispose();
+    }
+    if (o.band !== undefined && o.band !== this.o.band) { if (this.bandMesh) { this.bandMesh.parent.remove(this.bandMesh); this.bandMesh = null; } if (o.band) this.addBand(o.band); }
+    Object.assign(this.o, o);
+  }
+  dispose() { this.model.traverse(c => { if (c.isMesh) (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => { if (m.map && m.map.isCanvasTexture) m.map.dispose(); }); }); }
   addGloves(color) {
     const B = this.B;
     for (const s of ['L', 'R']) {
@@ -128,7 +153,7 @@ export class Fighter {
   addBand(color) {
     const h = this.B.Head, w = h.getWorldPosition(new THREE.Vector3());
     const m = new THREE.Mesh(new THREE.TorusGeometry(8.2, 1.1, 8, 28), new THREE.MeshStandardMaterial({color, roughness: .5}));
-    h.add(m); const p = h.worldToLocal(w.clone().add(new THREE.Vector3(0, 0.095, 0.0))); m.position.copy(p);
+    this.bandMesh = m; h.add(m); const p = h.worldToLocal(w.clone().add(new THREE.Vector3(0, 0.095, 0.0))); m.position.copy(p);
     // orienter le tore à l'horizontale (monde)
     const q = new THREE.Quaternion(); h.getWorldQuaternion(q); m.quaternion.copy(q.invert().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2)));
     m.scale.setScalar(1);

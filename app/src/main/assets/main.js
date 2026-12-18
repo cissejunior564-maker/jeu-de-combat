@@ -6,7 +6,7 @@ import * as UI from './career.js';
 const $ = id => document.getElementById(id);
 const R = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
 document.body.prepend(R.domElement);
-R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
+R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .95;
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 const S = new THREE.Scene(); S.background = new THREE.Color(0x04050a); S.fog = new THREE.Fog(0x04050a, 14, 36);
 const C = new THREE.PerspectiveCamera(36, 1, .1, 80);
@@ -57,10 +57,10 @@ const ropeCols = [0xd01010, 0xf0f0f0, 0xd01010];
   S.add(ph);
 }
 S.add(new THREE.HemisphereLight(0x8aa0d0, 0x20141a, .45));
-const spot = new THREE.SpotLight(0xfff0dc, 5.5, 40, .62, .45, 1.2); spot.position.set(0, 11, 0); spot.castShadow = true;
+const spot = new THREE.SpotLight(0xfff0dc, 3.8, 40, .62, .45, 1.2); spot.position.set(0, 11, 0); spot.castShadow = true;
 spot.shadow.mapSize.set(2048, 2048); spot.shadow.bias = -.0004; spot.target.position.set(0, 0, 0); S.add(spot, spot.target);
-const rim1 = new THREE.PointLight(0xff3a1a, 18, 14); rim1.position.set(-5, 3.2, -4); S.add(rim1);
-const rim2 = new THREE.PointLight(0x2a6aff, 18, 14); rim2.position.set(5, 3.2, 4); S.add(rim2);
+const rim1 = new THREE.PointLight(0xff3a1a, 11, 14); rim1.position.set(-5, 3.2, -4); S.add(rim1);
+const rim2 = new THREE.PointLight(0x2a6aff, 11, 14); rim2.position.set(5, 3.2, 4); S.add(rim2);
 
 // ---------- combat ----------
 const K = {};
@@ -137,7 +137,7 @@ function endFight(res) {
   const cb = G.onEnd; G.onEnd = null;
   setTimeout(() => { $('hud').style.display = 'none'; say(''); const g = G; G = null; cleanup(g); cb && cb(res, g.F[0].pts, g.F[1].pts); }, 2600);
 }
-function cleanup(g) { g.F.forEach(f => S.remove(f.root)); }
+function cleanup(g) { g.F.forEach(f => { S.remove(f.root); f.dispose(); }); }
 
 // ---------- IA ----------
 function bot(f, o, dt) {
@@ -173,10 +173,30 @@ function bot(f, o, dt) {
 }
 function aiNext(f) { if (f.ai && f.ai.queue && f.ai.queue.length && f.a === null) attack(f, f.ai.queue.shift()); }
 
+// ---------- boxeur de menu / aperçu ----------
+let MF = null, camMode = 'menu', menuToken = 0;
+const CAMS = {
+  menu: {pos: [1.1, 1.5, 3.2], look: [-1.55, 1.25, -1.0], rot: Math.PI - .42},
+  preview: {pos: [.2, 1.4, 3.5], look: [-.8, 1.12, 0], rot: .55},
+  hub: {pos: [.2, 1.4, 3.5], look: [-.8, 1.12, 0], rot: .3},
+};
+const mcam = new THREE.Vector3(1.25, 1.55, 3.1), mlook = new THREE.Vector3(-.45, 1.3, -1.2);
+export function setCamMode(m) { camMode = m; }
+export async function setMenuBoxer(o) {
+  if (MF && o && MF.o.avatar === o.avatar) { MF.setLook({glove: o.glove, trunks: o.trunks, band: o.band}); return; }
+  const tk = ++menuToken;
+  if (MF) { S.remove(MF.root); MF.dispose(); MF = null; }
+  if (!o) return;
+  const src = await loadSource(o.avatar); if (tk !== menuToken) return;
+  freeTextures([o.avatar]);
+  MF = new Fighter(src, o); MF.root.position.set(0, 0, 0); MF.guard = false; S.add(MF.root);
+}
+export function lookBoxer(o) { if (MF) MF.setLook(o); }
+
 // ---------- boucle ----------
 export async function startFight(opts, onEnd) {
   const load = $('load'); load.style.display = 'flex'; $('lt').textContent = 'Préparation du ring…'; $('lb').style.width = '10%';
-  freeTextures([opts.p.avatar, opts.e.avatar]);
+  await setMenuBoxer(null); freeTextures([opts.p.avatar, opts.e.avatar]);
   const [sa, sb] = await Promise.all([loadSource(opts.p.avatar), loadSource(opts.e.avatar)]);
   $('lb').style.width = '70%';
   const p = new Fighter(sa, opts.p), e = new Fighter(sb, opts.e);
@@ -288,8 +308,11 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, .05); last = now;
   update(dt);
-  if (!G) { // caméra de menu : tour lent autour du ring
-    const t = now / 9000; C.position.set(Math.sin(t) * 9, 3.2, Math.cos(t) * 9); C.lookAt(0, 1.2, 0);
+  if (!G) {
+    const cm = CAMS[camMode] || CAMS.menu, k = Math.min(1, dt * 3);
+    mcam.lerp(tmp.set(...cm.pos), k); mlook.lerp(new THREE.Vector3(...cm.look), k);
+    C.position.copy(mcam); C.position.x += Math.sin(now / 5000) * .08; C.lookAt(mlook);
+    if (MF) { MF.root.rotation.y += (cm.rot - MF.root.rotation.y) * k; MF.stun = 0; MF.pose(dt, MF); }
   }
   R.render(S, C);
 }
@@ -300,5 +323,5 @@ window.__dbg = {get G() { return G; }, K, S, C, R, startFight};
 
 (async () => {
   await loadList();
-  UI.init({startFight, toggleHD, cfg, AVATARS, loadSource});
+  UI.init({startFight, toggleHD, cfg, AVATARS, loadSource, setMenuBoxer, setCamMode, lookBoxer});
 })();
