@@ -76,10 +76,14 @@ function ik2(upper, fore, hand, l1, l2, target, pole) {
 }
 
 export const MOVES = {
-  jab:   {hand: 'L', dur: .36, peak: .36, reach: 1.12, dmg: 4,  stam: 5,  twist: -.14, lunge: .22},
-  cross: {hand: 'R', dur: .50, peak: .38, reach: 1.18, dmg: 7,  stam: 9,  twist: .55,  lunge: .26},
-  hook:  {hand: 'L', dur: .60, peak: .42, reach: 1.02, dmg: 9,  stam: 12, twist: -.65, lunge: .2},
-  upper: {hand: 'R', dur: .66, peak: .45, reach: .96,  dmg: 11, stam: 14, twist: .5,   lunge: .16},
+  jab:   {hand: 'L', dur: .36, peak: .36, reach: 1.12, dmg: 4,  stam: 5,  twist: -.14, lunge: .22, kind: 'punch', h: 1.6},
+  cross: {hand: 'R', dur: .50, peak: .38, reach: 1.18, dmg: 7,  stam: 9,  twist: .55,  lunge: .26, kind: 'punch', h: 1.55},
+  hook:  {hand: 'L', dur: .60, peak: .42, reach: 1.02, dmg: 9,  stam: 12, twist: -.65, lunge: .2,  kind: 'punch', h: 1.6},
+  upper: {hand: 'R', dur: .66, peak: .45, reach: .96,  dmg: 11, stam: 14, twist: .5,   lunge: .16, kind: 'punch', h: 1.5},
+  body:  {hand: 'R', dur: .56, peak: .40, reach: 1.0,  dmg: 8,  stam: 10, twist: .5,   lunge: .2,  kind: 'body',  h: 1.1, pen: .1},
+  elbow: {hand: 'R', dur: .50, peak: .42, reach: .62,  dmg: 13, stam: 13, twist: .8,   lunge: .4,  kind: 'elbow', h: 1.55, pen: .15},
+  lkick: {leg: 'L',  dur: .62, peak: .42, reach: 1.15, dmg: 8,  stam: 11, twist: -.25, lunge: .14, kind: 'kick',  h: 1.05, pen: .45, rz: [.6, .9], rzo: .2},
+  rkick: {leg: 'R',  dur: .85, peak: .46, reach: 1.02, dmg: 15, stam: 18, twist: .9,   lunge: .2,  kind: 'kick',  h: 1.45, pen: .5,  rz: [.55, .78], rzo: .22},
 };
 
 const ease = x => x * x * (3 - 2 * x);
@@ -120,11 +124,12 @@ export class Fighter {
     this.ankleH = wp(B.L_Foot).y;
     this.restPelvisY = wp(B.Pelvis).y;
     this.addGloves(o.glove || 0xcc1111);
+    this.addArms();
     if (o.band) this.addBand(o.band);
     if (o.belt) this.addBelt(o.belt);
     // état de combat
     Object.assign(this, {x: 0, z: 0, hp: 100, maxHp: 100, st: 100, maxSt: 100, a: null, t: 0, hit: false, next: null, stun: 0, guard: false, dodge: 0, dodgeCd: 0,
-      down: 0, fall: 0, kd: 0, pts: 0, move: 0, phase: Math.random() * 6, lean: 0, shake: 0, face: 0, blocked: 0});
+      down: 0, fall: 0, kd: 0, pts: 0, move: 0, phase: Math.random() * 6, lean: 0, shake: 0, face: 0, blocked: 0, dash: 0, dashCd: 0, dashDir: 1, fc: 0, fcT: -9});
   }
   setLook(o) {
     if (o.glove !== undefined && o.glove !== this.o.glove) for (const s of ['L', 'R']) this['glove' + s].material.color.set(o.glove);
@@ -148,6 +153,14 @@ export class Fighter {
       hand.add(cuff); cuff.position.copy(hand.worldToLocal(hp.clone().lerp(fp, .1)));
       cuff.lookAt(hand.localToWorld(g.position.clone()));
       this['glove' + s] = g;
+    }
+  }
+  addArms() {
+    for (const s of ['L', 'R']) {
+      const up = this.B[s + '_UpperArm'], fo = this.B[s + '_Forearm']; if (!up || !fo) continue;
+      const m = new THREE.Mesh(new THREE.TorusGeometry(5.6, 1.3, 8, 24), new THREE.MeshStandardMaterial({color: 0xf0e2b8, roughness: .75}));
+      m.position.copy(fo.position).multiplyScalar(.5); m.quaternion.setFromUnitVectors(V(0, 0, 1), fo.position.clone().normalize());
+      up.add(m);
     }
   }
   addBand(color) {
@@ -185,16 +198,20 @@ export class Fighter {
     // esquive : on plonge et on penche sur le côté
     let weave = 0;
     if (this.dodge > 0) { const ph = 1 - this.dodge / .38; weave = Math.sin(ph * Math.PI); crouch += .2 * weave; }
+    const kick = m && m.kind === 'kick', elb = m && m.kind === 'elbow', bod = m && m.kind === 'body';
+    if (bod) crouch += .09 * aAmt;
+    if (this.dash > 0) crouch += .03;
     this.model.position.y = -crouch;
     root.updateMatrixWorld(true);
     const rp = root.position, up = V(0, 1, 0).applyQuaternion(root.quaternion), right = V(1, 0, 0).applyQuaternion(root.quaternion), fwd = V(0, 0, 1).applyQuaternion(root.quaternion);
     // --- torse : la chaîne cinétique (hanche d'abord, épaules ensuite) ---
     let yawHip = -.5, yawSh = 0, lean = 0, roll = sway * .035;
-    if (m) { yawHip += m.twist * hipAmt * .75; yawSh += m.twist * aAmt * .55; lean += .09 * aAmt; }
+    if (m) { yawHip += m.twist * hipAmt * .75; yawSh += m.twist * aAmt * (kick ? .25 : .55); lean += (kick ? -.3 : bod ? .32 : elb ? .14 : .09) * aAmt; }
+    if (this.dash > 0) lean += .12;
     lean += this.sGuard * .12 + Math.sin(T * 2.2) * .012;           // dos arrondi en garde + respiration
-    const lv = this.lean, rm = this.reactMv;
-    lean -= lv * (rm === 'upper' ? .75 : .5);                       // le buste part en arrière sous le coup
-    if (rm === 'hook' || rm === 'jab' || rm === 'cross') yawSh += lv * (rm === 'hook' ? .55 : .3);
+    const lv = this.lean, rm = this.reactMv, fold = rm === 'body' || rm === 'lkick', snap = rm === 'upper' || rm === 'rkick';
+    lean += fold ? lv * .55 : -lv * (snap ? .75 : .5);              // le buste plie ou part en arrière sous le coup
+    if (rm === 'hook' || rm === 'jab' || rm === 'cross' || rm === 'elbow') yawSh += lv * (rm === 'hook' ? .55 : .3);
     if (this.blocked > 0) lean += .05;
     const sg = side;
     const Y = a => a * sg;
@@ -202,12 +219,14 @@ export class Fighter {
     rotWorld(B.Spine, up, Y(yawHip * .15 + yawSh * .3));
     rotWorld(B.Spine1, up, Y(yawSh * .3)); rotWorld(B.Spine2, up, Y(yawSh * .35));
     rotWorld(B.Spine, right, lean * .3); rotWorld(B.Spine1, right, lean * .35); rotWorld(B.Spine2, right, lean * .35);
-    rotWorld(B.Pelvis, fwd, roll + (this.dodgeDir || 1) * weave * .12);
-    rotWorld(B.Spine1, fwd, (this.dodgeDir || 1) * weave * .5);
+    let kroll = 0;
+    if (kick) kroll = (m.leg === 'L' ? 1 : -1) * sg * (m.h > 1.3 ? .5 : .3) * hipAmt;
+    rotWorld(B.Pelvis, fwd, roll + (this.dodgeDir || 1) * weave * .12 + kroll);
+    rotWorld(B.Spine1, fwd, (this.dodgeDir || 1) * weave * .5 - kroll * .8);
     // tête : garde le regard sur l'adversaire, menton rentré ; claque sous les coups
     rotWorld(B.Neck, up, -Y(yawHip * .45 + yawSh * .3));
     rotWorld(B.Head, up, -Y(yawHip * .25 + yawSh * .2) + (rm === 'hook' ? Y(lv * .45) : 0));
-    rotWorld(B.Head, right, .10 - lv * (rm === 'upper' ? .8 : .45));
+    rotWorld(B.Head, right, .10 - lv * (snap ? .8 : fold ? -.35 : .45));
     // --- jambes : pas glissés, appui sur l'avant du pied ---
     const ah = this.ankleH, g = this.gait, moving = this.move > .05;
     const stepL = moving ? Math.sin(g) : 0, stepR = moving ? -Math.sin(g) : 0;
@@ -219,15 +238,26 @@ export class Fighter {
     const lf = root.localToWorld(lfLocal.clone()), rf = root.localToWorld(rfLocal.clone());
     const polePt = V(0, .1, 1).applyQuaternion(root.quaternion);
     const leadL = sg > 0;
-    ik2(B.L_Thigh, B.L_Calf, B.L_Foot, ...this.len.LL, leadL ? lf : rf, polePt);
-    ik2(B.R_Thigh, B.R_Calf, B.R_Foot, ...this.len.RL, leadL ? rf : lf, polePt);
+    let tL = leadL ? lf : rf, tR = leadL ? rf : lf, poleL = polePt, poleR = polePt, kickT = null;
+    if (kick) {
+      const isL = m.leg === 'L', rest = isL ? (leadL ? lfLocal : rfLocal) : (leadL ? rfLocal : lfLocal);
+      const s = (isL ? 1 : -1) * sg, z = this.reachZ || .8, q = aAmt, arc = Math.sin(Math.min(1, q) * Math.PI);
+      const kl = V(rest.x + (-s * .02 - rest.x) * q + s * .38 * arc, rest.y + (m.h - .06 - rest.y) * Math.min(1, q * 1.35), rest.z + (z - rest.z) * q);
+      kickT = root.localToWorld(kl);
+      const pole = V(s * .8, .35, .7).applyQuaternion(root.quaternion);
+      if (isL) { tL = kickT; poleL = pole; } else { tR = kickT; poleR = pole; }
+    }
+    ik2(B.L_Thigh, B.L_Calf, B.L_Foot, ...this.len.LL, tL, poleL);
+    ik2(B.R_Thigh, B.R_Calf, B.R_Foot, ...this.len.RL, tR, poleR);
     // pieds à plat dans la direction de la garde
     const toeOf = (foot, toe, ankleW, dirLocal) => {
       const t = ankleW.clone().add(dirLocal.applyQuaternion(root.quaternion).multiplyScalar(.2)); t.y = rp.y + .025; aim(foot, toe, t);
     };
     if (B.L_Toe0 && B.R_Toe0) {
-      toeOf(B.L_Foot, B.L_Toe0, leadL ? lf : rf, leadL ? V(-.35 * sg, 0, 1).normalize() : V(.85 * sg, 0, .5).normalize());
-      toeOf(B.R_Foot, B.R_Toe0, leadL ? rf : lf, leadL ? V(.85 * sg, 0, .5).normalize() : V(-.35 * sg, 0, 1).normalize());
+      const kL = kick && m.leg === 'L', kR = kick && m.leg === 'R';
+      if (kick) { const fb = kL ? B.L_Foot : B.R_Foot, tb = kL ? B.L_Toe0 : B.R_Toe0; aim(fb, tb, kickT.clone().addScaledVector(fwd, .2).add(V(0, .06, 0))); }
+      if (!kL) toeOf(B.L_Foot, B.L_Toe0, leadL ? lf : rf, leadL ? V(-.35 * sg, 0, 1).normalize() : V(.85 * sg, 0, .5).normalize());
+      if (!kR) toeOf(B.R_Foot, B.R_Toe0, leadL ? rf : lf, leadL ? V(.85 * sg, 0, .5).normalize() : V(-.35 * sg, 0, 1).normalize());
     }
     // --- bras : cibles lissées => trajectoires fluides, jamais de téléportation ---
     const tgt = {L: this.guardPos('L'), R: this.guardPos('R')};
@@ -235,11 +265,13 @@ export class Fighter {
     tgt.L.lerp(V(.09, 1.55, .34), gs); tgt.R.lerp(V(-.09, 1.53, .32), gs);
     tgt.L.y += bounce * .012; tgt.R.y += bounce * .012 + .008; tgt.L.x += Math.sin(T * 2.6) * .01;
     if (this.stun > 0 || lv > .3) { tgt.L.y -= .12 * lv; tgt.R.y -= .15 * lv; tgt.L.z -= .08 * lv; tgt.R.z -= .08 * lv; } // les mains tombent quand on est touché
-    if (m) {
+    if (m && m.hand) {
       const a = aAmt, z = Math.min(this.reachZ || .9, 1.0), s = m.hand, gp = tgt[s];
       if (this.a === 'jab') gp.lerp(V(.07, 1.54, z), a);
       else if (this.a === 'cross') gp.lerp(V(-.01, 1.51, z), a);
       else if (this.a === 'hook') { gp.lerp(V(-.07, 1.53, z * .78), a); gp.x += .52 * Math.sin(a * Math.PI) * (1 - a * .25); }
+      else if (this.a === 'body') { gp.lerp(V(-.06, 1.12, z * .82), a); gp.x += .3 * Math.sin(a * Math.PI) * (1 - a * .3); }
+      else if (this.a === 'elbow') { gp.lerp(V(-.03, 1.5, .3), a); gp.y -= .12 * Math.sin(a * Math.PI); }
       else if (this.a === 'upper') { gp.lerp(V(-.02, 1.64, z * .84), a); gp.y -= .5 * Math.sin(a * Math.PI) * (1 - a * .4); }
       // la main arrière se recolle au menton pendant que l'autre frappe
       const other = tgt[s === 'L' ? 'R' : 'L']; other.lerp(V(s === 'L' ? -.1 : .1, 1.55, .3), .5 * a);
@@ -250,6 +282,7 @@ export class Fighter {
     const pL = V(.55 * sg, -1, -.15).applyQuaternion(root.quaternion), pR = V(-.55 * sg, -1, -.15).applyQuaternion(root.quaternion);
     const hL = root.localToWorld(V(this.hs.L.x * sg, this.hs.L.y - crouch * .0, this.hs.L.z));
     const hR = root.localToWorld(V(this.hs.R.x * sg, this.hs.R.y, this.hs.R.z));
+    if (this.a === 'elbow') pR.lerp(V(-.15 * sg, .55, 1).applyQuaternion(root.quaternion).normalize(), aAmt);
     ik2(B.L_UpperArm, B.L_Forearm, B.L_Hand, ...this.len.L, hL, pL);
     ik2(B.R_UpperArm, B.R_Forearm, B.R_Hand, ...this.len.R, hR, pR);
   }

@@ -81,13 +81,13 @@ const mb = (go, ic, t, s, o = {}) => `<button class="mbtn ${o.hot ? 'hot' : ''} 
 // ---------- écrans ----------
 function menu() {
   if (save) boxer(save); else boxer({avatar: ctx.AVATARS[0].id, glove: 'rouge', trunks: 'rouge', band: 'none'});
-  show(`<div class="logo">BOXE<br>CHAMPIONSHIP</div><div class="logo2">BOXING</div>
+  show(`<div class="logo">MUAY<br>FIGHT</div><div class="logo2">BOXE THAÏ</div>
   <div class="scroll">
   ${save ? mb('hub', '🏆', 'Carrière', `${save.name} • ${TIERS[Math.min(3, save.fight / 3 | 0)]} • ${save.wins}V ${save.losses}D`, {hot: 1}) : mb('create', '🏆', 'Carrière', 'Construisez votre légende', {hot: 1})}
   ${mb('quick', '🥊', 'Match rapide', 'Entrez directement dans le ring')}
   ${save ? mb('create', '➕', 'Nouvelle carrière', 'Créer un nouveau boxeur') : ''}
   ${mb('hd', '⚙', 'Paramètres', 'Qualité vidéo : ' + (ctx.cfg.hd ? 'HD' : 'Moyenne'))}
-  </div><div class="foot">v0.3 • BOXE CHAMPIONSHIP</div>`, null, 'menu', prof());
+  </div><div class="foot">v0.3 • MUAY FIGHT</div>`, null, 'menu', prof());
 }
 
 function swatches(arr, sel, act, free) {
