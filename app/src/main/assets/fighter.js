@@ -43,11 +43,9 @@ function field(x, z, front) { // hauteur de relief (cm) vers l'extérieur
     h += .8 * G2(ax, z, 10, 124.5, 8, 1.6) * 0;                                         
     for (const [zz, a] of [[120, .8], [111.5, .85], [103, .8]]) h += a * G2(ax, z, 4.2, zz, 3.3, 3.6);  // abdos
     h += .7 * G2(ax, z, 13.5, 108, 2.4, 13) * .7;                                        // obliques
-    h += .9 * G2(ax, z, 11, 72, 6, 16) + .5 * G2(ax, z, 16, 62, 4, 14);                   // quadriceps
   } else {
     h += 1.3 * G2(ax, z, 15, 128, 9, 9) - .8 * G2(ax, z, 0, 120, 2, 24);                // dorsaux + colonne
     h += .9 * G2(ax, z, 8, 150, 8, 4.5);                                                  // trapèzes
-    h += 1 * G2(ax, z, 10, 75, 7, 10) + 1.1 * G2(ax, z, 9, 34, 5, 11);                   // ischios + mollets
   }
   h += 1.5 * G2(ax, z, 19.5, 146, 5.5, 6.5);                                              // deltoïdes
   return h;
@@ -59,6 +57,13 @@ function sculpt(root) {
     for (let i = 0; i < P.count; i++) {
       let x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
       if (z < 20 || z > 160 || Math.abs(x) > 30 && z > 135 && z < 160 && false) continue;
+      { // pantalons/manches trop amples : on affine les jambes et les bras
+        const sx = x < 0 ? -1 : 1, ax0 = Math.abs(x);
+        if (z > 6 && z < 96 && ax0 < 24) {
+          const f = z < 30 ? .93 : z < 55 ? .9 : z < 84 ? .86 : .86 + (z - 84) / 12 * .14, cx = sx * 10.2, cy = -1;
+          x = cx + (x - cx) * f; y = cy + (y - cy) * f; P.setXYZ(i, x, y, z);
+        } else if (ax0 > 30 && ax0 < 66 && z > 134 && z < 160) { const f = ax0 < 38 ? .9 + (ax0 - 30) / 8 * 0 : .88; y = y * f; const cz = 146.5; z = cz + (z - cz) * f; P.setXYZ(i, x, y, z); }
+      }
       const front = ny < 0, w = Math.min(1, Math.abs(ny) * 1.6); if (w < .05) continue;
       // bras (T-pose, axe X) : biceps / triceps / avant-bras
       let arm = 0; const ax = Math.abs(x);
@@ -124,6 +129,15 @@ export const MOVES = {
   rkick: {leg: 'R',  dur: .85, peak: .46, reach: 1.02, dmg: 15, stam: 18, twist: .9,   lunge: .2,  kind: 'kick',  h: 1.45, pen: .5,  rz: [.55, .78], rzo: .22},
 };
 
+const _ld = new THREE.Vector3(), _lc = new THREE.Vector3(), _lt = new THREE.Vector3();
+function level(foot, toe, fu) { // redresse le roulis du pied : semelle à plat
+  foot.updateWorldMatrix(true, false); toe.updateWorldMatrix(true, false);
+  foot.getWorldPosition(_p0); toe.getWorldPosition(_p1); _ld.subVectors(_p1, _p0).normalize();
+  foot.getWorldQuaternion(_wq); _lc.copy(fu).applyQuaternion(_wq); _lc.addScaledVector(_ld, -_lc.dot(_ld)).normalize();
+  _lt.set(0, 1, 0).addScaledVector(_ld, -_ld.y).normalize();
+  _a.crossVectors(_lc, _lt); const ang = Math.atan2(_a.dot(_ld), _lc.dot(_lt));
+  rotWorld(foot, _ld.clone(), ang);
+}
 const ease = x => x * x * (3 - 2 * x);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -160,6 +174,8 @@ export class Fighter {
       RL: [wp(B.R_Thigh).distanceTo(wp(B.R_Calf)), wp(B.R_Calf).distanceTo(wp(B.R_Foot))],
     };
     this.ankleH = wp(B.L_Foot).y;
+    this.fu = {};
+    for (const s2 of ['L', 'R']) { B[s2 + '_Foot'].getWorldQuaternion(_wq); this.fu[s2] = V(0, 1, 0).applyQuaternion(_wq.clone().invert()); }
     this.restPelvisY = wp(B.Pelvis).y;
     this.addGloves(o.glove || 0xcc1111);
     this.addArms();
@@ -289,7 +305,7 @@ export class Fighter {
     ik2(B.R_Thigh, B.R_Calf, B.R_Foot, ...this.len.RL, tR, poleR);
     // pieds à plat dans la direction de la garde
     const toeOf = (foot, toe, ankleW, dirLocal) => {
-      const t = ankleW.clone().add(dirLocal.applyQuaternion(root.quaternion).multiplyScalar(.2)); t.y = rp.y + .025; aim(foot, toe, t);
+      const t = ankleW.clone().add(dirLocal.applyQuaternion(root.quaternion).multiplyScalar(.2)); t.y = rp.y + .025; aim(foot, toe, t); level(foot, toe, foot === B.L_Foot ? this.fu.L : this.fu.R);
     };
     if (B.L_Toe0 && B.R_Toe0) {
       const kL = kick && m.leg === 'L', kR = kick && m.leg === 'R';
