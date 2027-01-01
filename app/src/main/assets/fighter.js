@@ -34,8 +34,46 @@ export function bodyTex(id, color, aniso) {
   });
   return t;
 }
+// ---- musculature : déformation de la géométrie (espace du mesh : Z = hauteur en cm, X = latéral, -Y = devant) ----
+const G2 = (x, z, cx, cz, rx, rz) => Math.exp(-(((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2));
+function field(x, z, front) { // hauteur de relief (cm) vers l'extérieur
+  const ax = Math.abs(x); let h = 0;
+  if (front) {
+    h += 1.7 * G2(ax, z, 10, 134, 7.5, 6.2) - .9 * G2(ax, z, 0, 132, 2.2, 9);        // pectoraux + sillon
+    h += .8 * G2(ax, z, 10, 124.5, 8, 1.6) * 0;                                         
+    for (const [zz, a] of [[120, .8], [111.5, .85], [103, .8]]) h += a * G2(ax, z, 4.2, zz, 3.3, 3.6);  // abdos
+    h += .7 * G2(ax, z, 13.5, 108, 2.4, 13) * .7;                                        // obliques
+    h += .9 * G2(ax, z, 11, 72, 6, 16) + .5 * G2(ax, z, 16, 62, 4, 14);                   // quadriceps
+  } else {
+    h += 1.3 * G2(ax, z, 15, 128, 9, 9) - .8 * G2(ax, z, 0, 120, 2, 24);                // dorsaux + colonne
+    h += .9 * G2(ax, z, 8, 150, 8, 4.5);                                                  // trapèzes
+    h += 1 * G2(ax, z, 10, 75, 7, 10) + 1.1 * G2(ax, z, 9, 34, 5, 11);                   // ischios + mollets
+  }
+  h += 1.5 * G2(ax, z, 19.5, 146, 5.5, 6.5);                                              // deltoïdes
+  return h;
+}
+function sculpt(root) {
+  root.traverse(c => {
+    if (!c.isMesh || c.userData.sculpted) return; c.userData.sculpted = true;
+    const g = c.geometry, P = g.attributes.position, N = g.attributes.normal, e = .6;
+    for (let i = 0; i < P.count; i++) {
+      let x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
+      if (z < 20 || z > 160 || Math.abs(x) > 30 && z > 135 && z < 160 && false) continue;
+      const front = ny < 0, w = Math.min(1, Math.abs(ny) * 1.6); if (w < .05) continue;
+      // bras (T-pose, axe X) : biceps / triceps / avant-bras
+      let arm = 0; const ax = Math.abs(x);
+      if (ax > 26 && ax < 66 && z > 132 && z < 160) arm = (ax < 42 ? 1.1 * Math.sin((ax - 26) / 16 * Math.PI) : .7 * Math.sin((ax - 44) / 20 * Math.PI)) * .9;
+      const h = field(x, z, front) * w * 1.9;
+      P.setXYZ(i, x + nx * h * .8, y + ny * h + (arm ? ny * arm * .6 : 0), z + nz * h * .8);
+      const hx = (field(x + e, z, front) - field(x - e, z, front)) / (2 * e) * w * 1.9, hz = (field(x, z + e, front) - field(x, z - e, front)) / (2 * e) * w * 1.9;
+      const k = 3.2; let mx = nx - hx * k, mz = nz - hz * k, my = ny;
+      const l = Math.hypot(mx, my, mz) || 1; N.setXYZ(i, mx / l, my / l, mz / l);
+    }
+    P.needsUpdate = true; N.needsUpdate = true; g.computeBoundingSphere();
+  });
+}
 export function loadSource(id) {
-  if (!srcCache[id]) srcCache[id] = new Promise((res, rej) => fbx.load('av/' + id + '.fbx', res, undefined, rej));
+  if (!srcCache[id]) srcCache[id] = new Promise((res, rej) => fbx.load('av/' + id + '.fbx', o => { try { sculpt(o); } catch (e) { console.error(e); } res(o); }, undefined, rej));
   return srcCache[id];
 }
 
@@ -101,8 +139,8 @@ export class Fighter {
       c.castShadow = true; c.frustumCulled = false;
       const mats = Array.isArray(c.material) ? c.material : [c.material];
       const out = mats.map(m => {
-        if (m.name.endsWith('body')) return (this.bodyMat = new THREE.MeshStandardMaterial({map: bodyTex(id, '#' + (o.trunks === undefined ? 0xc01818 : o.trunks).toString(16).padStart(6, '0'), 8), normalMap: tex(`av/${id}_bodyn.jpg`), roughness: .62}));
-        if (m.name.endsWith('head')) return new THREE.MeshStandardMaterial({map: tex(`av/${id}_head.jpg`, true, 8), normalMap: tex(`av/${id}_headn.jpg`), roughness: .5});
+        if (m.name.endsWith('body')) return (this.bodyMat = new THREE.MeshPhysicalMaterial({map: bodyTex(id, '#' + (o.trunks === undefined ? 0xc01818 : o.trunks).toString(16).padStart(6, '0'), 8), normalMap: tex(`av/${id}_bodyn.jpg`), normalScale: new THREE.Vector2(1.6, 1.6), roughness: .5, clearcoat: .3, clearcoatRoughness: .32, emissive: 0x100302, envMapIntensity: .45}));
+        if (m.name.endsWith('head')) return new THREE.MeshPhysicalMaterial({map: tex(`av/${id}_head.jpg`, true, 8), normalMap: tex(`av/${id}_headn.jpg`), roughness: .48, clearcoat: .25, clearcoatRoughness: .3, emissive: 0x100302, envMapIntensity: .45});
         const hasOp = AVATARS.find(a => a.id === id).op;
         return new THREE.MeshStandardMaterial(hasOp ? {map: tex(`av/${id}_op.png`, true, 4), transparent: true, alphaTest: .45, side: THREE.DoubleSide, roughness: .8} : {color: 0x1a1410, roughness: .9});
       });
@@ -146,7 +184,7 @@ export class Fighter {
       const hand = B[s + '_Hand'], fin = B[s + '_Finger2'] || B[s + '_Finger1'];
       const hp = hand.getWorldPosition(new THREE.Vector3()), fp = fin.getWorldPosition(new THREE.Vector3());
       const c = hp.clone().lerp(fp, .62);
-      const g = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({color, roughness: .35, metalness: .15}));
+      const g = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({color, roughness: .4, metalness: .1, envMapIntensity: .35}));
       g.scale.set(8.5, 9.5, 11); g.castShadow = true;
       hand.add(g); g.position.copy(hand.worldToLocal(c));
       const cuff = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.6, 4, 16), new THREE.MeshStandardMaterial({color: 0xf2f2f2, roughness: .6}));

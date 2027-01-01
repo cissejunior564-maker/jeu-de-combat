@@ -6,7 +6,7 @@ import * as UI from './career.js';
 const $ = id => document.getElementById(id);
 const R = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
 document.body.prepend(R.domElement);
-R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .9;
+R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .8;
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 const S = new THREE.Scene(); S.background = new THREE.Color(0x0a0707); S.fog = new THREE.Fog(0x0a0707, 22, 62);
 const C = new THREE.PerspectiveCamera(36, 1, .1, 120);
@@ -43,7 +43,7 @@ function ringTexture() {
   g.fillStyle = '#1a1512'; g.font = '900 170px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = .88; g.fillText('MUAY', 0, -85); g.fillText('THAI', 0, 85); g.restore();
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
 }
-const mat = (c, r = .6, m = 0) => new THREE.MeshStandardMaterial({color: c, roughness: r, metalness: m});
+const mat = (c, r = .6, m = 0) => new THREE.MeshStandardMaterial({color: c, roughness: r, metalness: m, envMapIntensity: .2});
 const apron = new THREE.Mesh(new THREE.BoxGeometry(7.6, .6, 7.6), [mat(0x111218), mat(0x111218), new THREE.MeshStandardMaterial({map: ringTexture(), roughness: .85}), mat(0x111218), mat(0x111218), mat(0x111218)]);
 apron.position.y = -.3; apron.receiveShadow = true; S.add(apron);
 const bt = bannerTexture(); bt.repeat.set(2, 1);
@@ -103,8 +103,8 @@ const crowdU = {t: {value: 0}};
   const bi = mk(bodyG), hi = mk(headG);
   pts.forEach((p, i) => {
     q.setFromAxisAngle(up, p.ry); sc.setScalar(p.s);
-    ps.set(p.x, p.y + .38 * p.s, p.z); m4.compose(ps, q, sc); bi.setMatrixAt(i, m4); col.set(p.shirt).offsetHSL(0, 0, (Math.random() - .5) * .1 - .04).convertSRGBToLinear().multiplyScalar(.6); bi.setColorAt(i, col);
-    ps.set(p.x, p.y + .86 * p.s, p.z); m4.compose(ps, q, sc); hi.setMatrixAt(i, m4); col.set(p.skin).offsetHSL(0, 0, (Math.random() - .5) * .06).convertSRGBToLinear().multiplyScalar(.6); hi.setColorAt(i, col);
+    ps.set(p.x, p.y + .38 * p.s, p.z); m4.compose(ps, q, sc); bi.setMatrixAt(i, m4); col.set(p.shirt).offsetHSL(0, 0, (Math.random() - .5) * .1 - .04).convertSRGBToLinear().multiplyScalar(.45); bi.setColorAt(i, col);
+    ps.set(p.x, p.y + .86 * p.s, p.z); m4.compose(ps, q, sc); hi.setMatrixAt(i, m4); col.set(p.skin).offsetHSL(0, 0, (Math.random() - .5) * .06).convertSRGBToLinear().multiplyScalar(.45); hi.setColorAt(i, col);
   });
   S.add(bi, hi);
   const NP = 140, ph = new THREE.InstancedMesh(new THREE.PlaneGeometry(.1, .17), new THREE.MeshBasicMaterial({color: 0xcfe2ff}), NP);
@@ -115,12 +115,18 @@ const crowdU = {t: {value: 0}};
   for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283, b = new THREE.Mesh(new THREE.SphereGeometry(.28, 10, 8), new THREE.MeshBasicMaterial({color: 0xfff1cc})); b.position.set(Math.cos(a) * 5.5, 9, Math.sin(a) * 5.5); S.add(b); }
   const trus = new THREE.Mesh(new THREE.TorusGeometry(5.5, .08, 6, 40), mat(0x333, .4, .6)); trus.rotation.x = Math.PI / 2; trus.position.y = 9.1; S.add(trus);
 }
+{ // environnement procédural (reflets doux sur la peau)
+  const es = new THREE.Scene(), pm = new THREE.PMREMGenerator(R);
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(20, 16, 12), new THREE.MeshBasicMaterial({color: 0x30201a, side: THREE.BackSide})));
+  for (const [x, y, z, w, h, c] of [[0, 14, 0, 14, .5, 0xfff0dc], [-12, 5, 6, .5, 7, 0xffa070], [12, 5, -6, .5, 7, 0xffd8a0], [0, 3, 14, 12, 2, 0x806050]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w > 1 && h < 1 ? 14 : 3), new THREE.MeshBasicMaterial({color: new THREE.Color(c).multiplyScalar(6)})); m.position.set(x, y, z); es.add(m); }
+  S.environment = pm.fromScene(es, .03).texture; pm.dispose();
+}
 S.add(new THREE.HemisphereLight(0xffe0c0, 0x2a1810, .32));
 const dl = new THREE.DirectionalLight(0xffd9b0, .2); dl.position.set(3, 9, 6); S.add(dl);
-const spot = new THREE.SpotLight(0xfff0dc, 2.3, 40, .62, .45, 1.2); spot.position.set(0, 11, 0); spot.castShadow = true;
+const spot = new THREE.SpotLight(0xfff0dc, 1.7, 40, .62, .45, 1.2); spot.position.set(0, 11, 0); spot.castShadow = true;
 spot.shadow.mapSize.set(2048, 2048); spot.shadow.bias = -.0004; spot.target.position.set(0, 0, 0); S.add(spot, spot.target);
-const rim1 = new THREE.PointLight(0xff3a1a, 9, 14); rim1.position.set(-5, 3.2, -4); S.add(rim1);
-const rim2 = new THREE.PointLight(0xffb040, 9, 14); rim2.position.set(5, 3.2, 4); S.add(rim2);
+const rim1 = new THREE.PointLight(0xff3a1a, 6, 14); rim1.position.set(-5, 3.2, -4); S.add(rim1);
+const rim2 = new THREE.PointLight(0xffb040, 6, 14); rim2.position.set(5, 3.2, 4); S.add(rim2);
 
 // ---------- combat ----------
 const K = {};
@@ -387,7 +393,7 @@ function update(dt) {
   // caméra
   const mid = tmp.set((p.x + e.x) / 2, 1.05, (p.z + e.z) / 2).clone();
   const ax = e.x - p.x, az = e.z - p.z, al = Math.hypot(ax, az) || 1;
-  const sd = new THREE.Vector3(-az / al, 0, ax / al), dist = (camNear ? 3.2 : 4.5) + al * (camNear ? .5 : .65);
+  const sd = new THREE.Vector3(-az / al, 0, ax / al), dist = (camNear ? 3.0 : 4.1) + al * (camNear ? .5 : .65);
   const want = mid.clone().addScaledVector(sd, dist); want.y = camNear ? 1.55 : 2.1;
   g.cam.lerp(want, Math.min(1, dt * 4)); g.camT.lerp(mid, Math.min(1, dt * 6)); g.t0 += dt; crowdU.t.value = g.t0;
   C.position.copy(g.cam); if (g.shake > 0) { C.position.x += (Math.random() - .5) * g.shake; C.position.y += (Math.random() - .5) * g.shake; g.shake *= .85; }
